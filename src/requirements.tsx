@@ -9,7 +9,6 @@ import { Columns } from "./Columns";
 import { CompoundGrid } from "./CompoundGrid";
 import { Explorer } from "./Explorer";
 import { MapSearch } from "./MapSearch";
-import { Panels } from "./Panels";
 
 export type Req = {
   key: string;
@@ -73,11 +72,6 @@ export const PLACEMENT: Req[] = [
     key: "pnl_map", replaces: ["pnl_unit_map"], dashboard: "pnl_corporate_view", tab: "units", page: "Rankings", code: "9.1", at: "top", date: "pnl_month",
     title: "Location search – radius & drawn area", description: "Search a place, pick a radius or draw an area – the units inside filter the whole dashboard (every tab), and are listed here with their P&L.",
     render: (f, api) => <MapSearch embedded filters={f} onArea={api.setArea} />,
-  },
-  {
-    key: "pnl_panels", dashboard: "pnl_corporate_view", tab: "units", page: "Segments", code: "9.5", at: "end", date: "pnl_month",
-    title: "Panel stack", description: "One container with three panels (14, 5 and 4 visualizations, each with its own layout). Switching panels keeps the filters in place.",
-    render: (f) => <Panels embedded filters={f} />,
   },
   {
     key: "pnl_explorer", split: true, replaces: ["sw_pnl_explore"], dashboard: "pnl_corporate_view", tab: "self_service", code: "9.7", at: "top", date: "pnl_month",
