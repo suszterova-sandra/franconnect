@@ -481,3 +481,65 @@ body.chat-open .mainpane { margin-right:460px; transition: margin-right .2s; }
 .map-panel tr.nodata .mu-name { color:#94A1AD; }
 .mp-empty { flex:1; display:flex; align-items:center; justify-content:center; text-align:center; color:#6D7680; font-size:13px; padding:20px; background:#F8FAFC; border-radius:8px; }
 @media (max-width: 1100px) { .map-grid { grid-template-columns:1fr; } }
+
+/* #12 compound grid (CompoundGrid.tsx) – MicroStrategy layout: months, then Total · YoY · share once */
+.cg-scroll { overflow:auto; max-height: 620px; border:1px solid var(--line); border-radius:8px; }
+.cg-table { border-collapse: separate; border-spacing:0; font-size:12.5px; width:max-content; min-width:100%; table-layout:auto; }
+.cg-table td.sticky, .cg-table th.sticky { white-space:nowrap; }
+.cg-table th, .cg-table td { padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; background:#fff; }
+.cg-table thead th { position:sticky; top:0; z-index:2; background:#F7F9FC; color: var(--muted); font-weight:600; text-align:left; }
+.cg-table th.grp { text-align:center; border-left:1px solid var(--line); color: var(--navy); }
+.cg-table th.kpis, .cg-table th.tot, .cg-table td.tot { border-left:2px solid #C9D6E6; }
+.cg-table .n { text-align:right; font-variant-numeric: tabular-nums; }
+.cg-table .sticky { position:sticky; z-index:1; max-width:320px; overflow:hidden; text-overflow:ellipsis; border-right:1px solid var(--line); }
+.cg-table thead .sticky { z-index:3; }
+.cg-table td.cat { vertical-align:top; font-weight:600; color: var(--navy); }
+.cg-table td.neg { color: var(--red); }
+.cg-table td.good { color: var(--green); }
+.cg-table td.bad { color: var(--red); }
+.cg-table td.click { cursor:pointer; }
+.cg-table td.click:hover { background:#F3F8FE; color: var(--blue); }
+.cg-table tr.sub td { background:#F7F9FC; font-weight:600; }
+.cg-table tr.grand td { background:#EEF3F9; font-weight:700; color: var(--navy); position:sticky; bottom:0; border-top:1px solid #C9D6E6; }
+.cg-table tr.grand td.sticky { z-index:2; }
+.cg-table .pstart { border-left:1px solid var(--line); }
+.cg-table thead th.grp + th.grp { border-left:1px solid var(--line); }
+.cg-designer { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:flex-start; padding:10px 12px; margin:-2px 0 10px;
+               background:#F7F9FC; border:1px solid var(--line); border-radius:8px; }
+.cg-field { display:flex; flex-direction:column; gap:5px; }
+.cg-field > span { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color: var(--muted); font-weight:600; }
+.cg-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.cg-chip { display:inline-flex; align-items:center; gap:2px; background:#fff; border:1px solid #C9D6E6; border-radius:14px;
+           padding:3px 6px 3px 10px; font-size:12.5px; color: var(--navy); }
+.cg-chip button { border:0; background:none; cursor:pointer; color: var(--muted); font-size:13px; padding:0 3px; line-height:1; }
+.cg-chip button:hover { color: var(--blue); }
+.cg-tog { border:1px solid var(--line); background:#fff; border-radius:14px; padding:4px 11px; font-size:12.5px; cursor:pointer; color: var(--muted); }
+.cg-tog.on { border-color: var(--blue); background:#E8F1FC; color: var(--blue); font-weight:600; }
+.cg-designer .link { align-self:flex-end; }
+.cg-table thead th { height:31px; box-sizing:border-box; }
+.cg-table thead th.year { text-align:left; }
+
+/* visible guidance: section callout under the title + one line per tile (what it shows · what a click does) */
+.sec-guide { margin:-3px 0 11px; padding:7px 11px; background:#F2F7FD; border-left:3px solid var(--blue); border-radius:0 8px 8px 0;
+             color:#2B4A6B; font-size:12.5px; line-height:1.45; max-width:1200px; }
+.sec.req.split > .sec-head .sec-guide { margin-bottom:10px; }
+.tile-guide { display:flex; align-items:baseline; gap:4px; font-size:11.5px; line-height:1.35; color:#40607F; margin:-1px 0 7px;
+              white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:44px; }
+.tile-guide > span:not(.tg-ico) { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+.tile-guide b { font-weight:600; color: var(--blue); flex:0 0 auto; }
+.tile-guide .tg-ico { flex:0 0 auto; font-size:11px; }
+/* switcher: the header (title + view tabs) keeps its size; the visualization takes what is left (incl. the guidance line) */
+.switcher > .sw-head { flex-shrink:0; padding-bottom:4px; }
+.switcher > .tile { flex:1 1 auto; height:auto !important; min-height:0; }
+.switcher > .tile > .tile-guide { margin-top:2px; }
+/* map: legend under the map (with / without P&L in the period) and the "nothing with P&L here" hint */
+.map-card { display:flex; flex-direction:column; }
+.map-card .map-el { flex:1; min-height:0; height:auto; border-radius:10px 10px 0 0; }
+.map-legend { display:flex; gap:16px; flex-wrap:wrap; padding:7px 12px; font-size:11.5px; color: var(--muted); border-top:1px solid var(--line); }
+.map-legend span { display:inline-flex; align-items:center; gap:5px; }
+.ml-dot { width:10px; height:10px; border-radius:50%; background:#0B5CAB; display:inline-block; }
+.ml-dot.none { background:#fff; border:1.5px solid #8A9BB0; width:8px; height:8px; }
+.ml-dot.in { background:#F29D38; }
+.mp-hint { margin:8px 0 10px; padding:8px 10px; background:#FFF6EA; border-left:3px solid var(--orange); border-radius:0 8px 8px 0;
+           font-size:12.5px; line-height:1.45; color:#5A4220; }
+.mp-hint .link { display:block; padding-top:4px; font-weight:600; }

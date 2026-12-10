@@ -4,7 +4,7 @@
  * gd-drill-modal-dialog*), and drill down re-renders the SAME visualization one level lower in the hierarchy –
  * exactly like drilling on a GoodData dashboard.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DialogBase, Dropdown, Overlay, UiButton, UiIcon, UiMenu, type IUiMenuItem } from "@gooddata/sdk-ui-kit";
 import { IntlWrapper, useBackendStrict, type IDrillEvent, type IExportFunction } from "@gooddata/sdk-ui";
 import { InsightRenderer, InsightView, convertInsightToTableDefinition } from "@gooddata/sdk-ui-ext";
@@ -127,31 +127,38 @@ export function DrillDialog({ steps, execConfig, onBack, onClose, onDrill }: {
   useEffect(() => { setAsTable(false); setExportFn(undefined); }, [i]);
   const titleOf = (s: DialogStep, k: number) => s.title ?? (loaded[k] as any)?.insight.title ?? "";
   const crumb = steps.map(titleOf).filter(Boolean).join(" › ");
-  const drillable = [(h: any) => !!(h?.attributeHeader || h?.attributeHeaderItem)];
-  const ready = (fn: IExportFunction) => setExportFn(() => fn);
+  // everything handed to the visualization must keep its identity between renders – a new insight / callback
+  // object re-executes it, and the "export ready" state update after each load would loop (blinking pivot table)
+  const drillable = useMemo(() => [(h: any) => !!(h?.attributeHeader || h?.attributeHeaderItem)], []);
+  const ready = useCallback((fn: IExportFunction) => setExportFn(() => fn), []);
+  const onDrillRef = useRef(onDrill); onDrillRef.current = onDrill;
 
   // the insight with the dialog's filters merged in (InsightRenderer ignores a separate filters prop)
-  const def: IInsightDefinition | undefined =
+  const loadedI = loaded[i];
+  const def: IInsightDefinition | undefined = useMemo(() =>
     step.kind === "definition" ? insightSetFilters(step.insight, [...insightFilters(step.insight), ...step.filters])
-      : step.kind === "insight" && loaded[i] ? insightSetFilters(loaded[i], [...insightFilters(loaded[i]), ...step.filters])
-        : undefined;
+      : step.kind === "insight" && loadedI ? insightSetFilters(loadedI, [...insightFilters(loadedI), ...step.filters])
+        : undefined, [step, loadedI]);
+  const tableDef = useMemo(() => (asTable && def ? convertInsightToTableDefinition(def as IInsight) : undefined), [asTable, def]);
+  const onInsightLoaded = useCallback((ins: IInsight) => setLoaded((t) => (t[i] === ins ? t : { ...t, [i]: ins })), [i]);
+  const onDrillViz = useCallback((e: IDrillEvent) => { onDrillRef.current?.(e, step, titleOf(step, i)); return true; }, [step, i, loaded]);
 
   let body: ReactNode;
   if (step.kind === "node") body = step.node;
-  else if (asTable && def && ctx)
-    body = <InsightRenderer key={`t${i}`} insight={convertInsightToTableDefinition(def as IInsight)} execConfig={execConfig}
+  else if (tableDef && ctx)
+    body = <InsightRenderer key={`t${i}`} insight={tableDef} execConfig={execConfig}
       locale="en-US" settings={ctx.settings} colorPalette={ctx.palette} onExportReady={ready} />;
   else if (step.kind === "insight")
     body = <InsightView key={i} insight={step.ref} filters={step.filters} execConfig={execConfig} showTitle={false}
       drillableItems={onDrill ? drillable : undefined}
-      onDrill={(e) => { onDrill?.(e, step, titleOf(step, i)); return true; }}
+      onDrill={onDrillViz}
       onExportReady={ready}
-      onInsightLoaded={(ins) => setLoaded((t) => ({ ...t, [i]: ins }))} />;
+      onInsightLoaded={onInsightLoaded} />;
   else
     body = ctx && def ? <InsightRenderer key={i} insight={def} execConfig={execConfig}
       locale="en-US" settings={ctx.settings} colorPalette={ctx.palette} onExportReady={ready}
       drillableItems={onDrill ? drillable : undefined}
-      onDrill={(e) => { onDrill?.(e, step, step.title); return true; }} /> : null;
+      onDrill={onDrillViz} /> : null;
 
   const doExport = async (f: ExportFormat) => {
     if (!exportFn) return;

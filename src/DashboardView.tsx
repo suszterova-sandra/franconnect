@@ -41,6 +41,9 @@ const ROW = 18; // px per grid row of the GoodData layout
 
 // ------------------------------------------------------------------ model helpers
 const rid = (r: any): string => r?.identifier ?? r?.localIdentifier ?? r?.uri ?? "";
+// PoC reviewer notes (build_aac.py NOTES): rich-text widgets that only belong in the GoodData UI
+const isPocNote = (w: any): boolean =>
+  w?.type === "richText" && (String(w.localIdentifier ?? "").startsWith("poc_note") || String(w.content ?? "").startsWith("📝 **PoC note**"));
 /** attribute → label used one level lower in the model's attribute hierarchies */
 const HIER: Record<string, { label: string; title: string }> = {
   la_region: { label: "la_country", title: "Country" },
@@ -154,6 +157,22 @@ type Ctx = {
 };
 const DashCtx = createContext<Ctx>(null as unknown as Ctx);
 
+// ------------------------------------------------------------------ guidance
+/** One visible line per tile: what it shows (first sentence of the governed description) + what a click does
+ *  (from the widget's own drill setup). Replaces the guidance that was only reachable through the ⓘ tooltip. */
+function tileGuide(widget: any, insight?: IInsight): { what: string; how: string } {
+  const desc = String(widget.description || insight?.insight.summary || "")
+    .split("\n").map((l) => l.trim()).find((l) => l && !/^(Shows|Filtered to|Calculation|Unit|Synonyms|Note|Drill path):/i.test(l)) ?? "";
+  const what = (desc.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? desc).replace(/\s*[-–]\s*$/, "");
+  const types = new Set<string>((widget.drills ?? []).map((d: any) => d.type));
+  const vis = insight?.insight.visualizationUrl ?? "";
+  const how = types.has("drillToInsight") ? "Click a value for the records behind it"
+    : types.has("drillToCustomUrl") || types.has("drillToAttributeUrl") ? "Click a value to open its link"
+      : types.has("drillToDashboard") ? "Click a value to open the related dashboard"
+        : /headline/.test(vis) ? "" : "Click a value to filter the dashboard or drill down";
+  return { what, how: how && `${how}${/table/.test(vis) ? " · ⋯ to export" : ""}` };
+}
+
 // ------------------------------------------------------------------ tiles
 function Tile({ widget, height, cols = 12, kpi, onLoaded }: { widget: any; height: number; cols?: number; kpi?: boolean; onLoaded?: (i: IInsight) => void }) {
   const ctx = useContext(DashCtx);
@@ -205,6 +224,11 @@ function Tile({ widget, height, cols = 12, kpi, onLoaded }: { widget: any; heigh
         dashboardId: ctx.dashboardId, tabId: ctx.tabId, filters, insight: loaded, exportFn,
         aiView: ctx.aiView([{ title, widgetId: widget.identifier ?? widget.localIdentifier, insightId: rid(widget.insight), dateDataSet: rid(widget.dateDataSet) }]) }} />
       {!hideTitle && widget.title && <div className="tile-title" title={widget.title}>{widget.title}</div>}
+      {!head && (() => {
+        const g = tileGuide(widget, loaded);
+        const text = [g.what, g.how].filter(Boolean).join(" — ");
+        return text ? <div className="tile-guide" title={text}><span className="tg-ico">💡</span>{g.what && <span>{g.what}</span>}{g.what && g.how && " "}{g.how && <b>{g.how}</b>}</div> : null;
+      })()}
       <div className="tile-body">
         {release ? (
           <InsightView
@@ -222,7 +246,12 @@ function Tile({ widget, height, cols = 12, kpi, onLoaded }: { widget: any; heigh
               release();
               // the Redshift source allows few connections: a query refused for that is retried a few times
               const msg = JSON.stringify(e?.cause?.response?.data ?? e?.message ?? e ?? "");
-              if (/DATA_SOURCE_UNREACHABLE|No connection|connection/i.test(msg) && tries < 4) setTimeout(() => setTries((t) => t + 1), 1500 * (tries + 1));
+              // also a pooled Redshift connection left in an aborted transaction ("current transaction is aborted") –
+              // transient: the next attempt runs on another connection, after the failed result has expired
+              // The error reaching the component does not always carry the Redshift reason, so every execution error is
+              // retried (governed visualizations do not fail permanently; a real error still shows after ~1 minute).
+              void msg;
+              if (tries < 6) setTimeout(() => setTries((t) => t + 1), 3000 * (tries + 1));
             }}
             showTitle={false}
           />
@@ -276,13 +305,19 @@ function Switcher({ widget, height, cols }: { widget: any; height: number; cols:
 /** Puts a requirement in the place (and size) of the GoodData widget it replaces; `placed` collects the requirements
  *  placed this way. Containers left without widgets and sections with only text disappear. */
 function prune(sections: any[], repl: Map<string, Req>, placed: Set<string>): any[] {
-  if (!repl.size) return sections;
+  // reviewer notes are for the GoodData UI only – removed on every page, also where nothing else is replaced
+  const noNotes = (secs: any[]): any[] => secs
+    .map((s) => ({ ...s, items: s.items.filter((it: any) => !isPocNote(it.widget)).map((it: any) => (it.widget?.type === "IDashboardLayout"
+      ? { ...it, widget: { ...it.widget, sections: noNotes(it.widget.sections) } } : it)) }))
+    .filter((s) => s.items.length);
+  if (!repl.size) return noNotes(sections);
   const hit = (w: any) => w && (repl.get(w.localIdentifier) ?? repl.get(w.identifier) ?? repl.get(w.insight?.identifier));
   return sections
     .map((s) => ({
       ...s,
       items: s.items
         .map((it: any) => {
+          if (isPocNote(it.widget)) return null; // reviewer notes are for the GoodData UI only
           const r = hit(it.widget);
           if (r) {
             if (placed.has(r.key)) return null;
@@ -302,8 +337,8 @@ function ReqCard({ r, style }: { r: Req; style?: any }) {
   return (
     <section className={`sec req ${r.split ? "split" : ""}`} style={style}>
       <header className="sec-head">
-        <h3>{r.title}
-          <span className="info" data-tip={r.description}>i</span></h3>
+        <h3>{r.title}</h3>
+        <p className="sec-guide">{r.description}</p>
       </header>
       <div className="req-box">{r.render(ctx.filtersFor({ dateDataSet: idRef(r.date, "dataSet") }), { setArea: ctx.setArea })}</div>
     </section>
@@ -418,7 +453,8 @@ function Sections({ sections: raw, reqs, nested }: { sections: any[]; reqs?: Req
       <section key={`s${si}`} className={nested ? "sec nested-sec" : "sec"}>
         {s.header?.title && (
           <header className="sec-head">
-            <h3>{s.header.title}{s.header.description && <span className="info" data-tip={s.header.description}>i</span>}</h3>
+            <h3>{s.header.title}</h3>
+            {s.header.description && <p className="sec-guide">{s.header.description}</p>}
           </header>
         )}
         {kpis.length > 0 && !kpiCol && <KpiRow kpis={kpis} />}

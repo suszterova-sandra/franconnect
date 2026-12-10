@@ -91,14 +91,6 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
     return () => { m.remove(); map.current = undefined; layers.current = {}; };
   }, []);
   useEffect(() => {
-    const ly = layers.current;
-    if (!ly.markers) return;
-    ly.markers.clearLayers();
-    const ids = new Set(inside.map((u) => u.id));
-    units.forEach((u) => L.circleMarker([u.lat, u.lng], { radius: ids.has(u.id) ? 7 : 5, color: ids.has(u.id) ? "#F29D38" : "#0B5CAB", weight: 1, fillOpacity: 0.8 })
-      .bindPopup(`<b>${u.name} · ${u.center}</b><br>${u.city}`).addTo(ly.markers));
-  }, [units, inside]);
-  useEffect(() => {
     const c = layers.current.circle;
     if (c && !poly) { c.setLatLng(center).setRadius(radius * 1609.34).setStyle({ opacity: radius ? 1 : 0, fillOpacity: radius ? 0.08 : 0 }); }
   }, [center, radius, poly]);
@@ -160,6 +152,33 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
   const rows = useMemo(() => inside.map((u) => ({ u, v: vals.get(u.id) }))
     .sort((a, b) => (b.v?.[0] ?? -Infinity) - (a.v?.[0] ?? -Infinity) || a.u.name.localeCompare(b.u.name)), [inside, vals]);
   const withData = rows.filter((r) => r.v).length;
+  // units that have P&L in the selected period (the map shows every unit with coordinates, any year)
+  const hasPl = (id: string) => !!vals.get(id)?.some((x) => x !== 0);
+  const plReady = pl.status === "success";
+  useEffect(() => {
+    const ly = layers.current;
+    if (!ly.markers) return;
+    ly.markers.clearLayers();
+    const ids = new Set(inside.map((u) => u.id));
+    // draw units without P&L first, so the ones with data stay on top
+    [...units].sort((a, b) => Number(hasPl(a.id)) - Number(hasPl(b.id))).forEach((u) => {
+      const inArea = (!!poly || radius > 0) && ids.has(u.id), data = !plReady || hasPl(u.id);
+      const v = vals.get(u.id);
+      L.circleMarker([u.lat, u.lng], data
+        ? { radius: inArea ? 8 : 6, color: "#fff", weight: 1.5, fillColor: inArea ? "#F29D38" : "#0B5CAB", fillOpacity: 0.95 }
+        : { radius: inArea ? 5 : 4, color: inArea ? "#F29D38" : "#8A9BB0", weight: 1.5, fillColor: "#fff", fillOpacity: 0.9 })
+        .bindPopup(`<b>${u.name} · ${u.center}</b><br>${u.city}<br>${data && v ? `Revenue ${money(v[0])} · EBITDA ${money(v[1])}` : "No P&L in the selected period"}`)
+        .addTo(ly.markers);
+    });
+  }, [units, inside, vals, plReady, poly, radius]); // eslint-disable-line react-hooks/exhaustive-deps
+  // nothing with P&L in the area → point to the nearest unit that has P&L
+  const nearest = useMemo(() => {
+    if (!plReady || withData || !inside.length || poly) return undefined;
+    const cands = units.filter((u) => hasPl(u.id));
+    if (!cands.length) return undefined;
+    const best = cands.reduce((a, b) => (miles(center, [a.lat, a.lng]) <= miles(center, [b.lat, b.lng]) ? a : b));
+    return { u: best, d: miles(center, [best.lat, best.lng]) };
+  }, [plReady, withData, inside, units, center, poly]); // eslint-disable-line react-hooks/exhaustive-deps
   const plNote = pl.status === "loading" || (pl.status === "error" && plRetry < 8) ? "loading P&L…"
     : pl.status === "error" ? "P&L could not be loaded – the data source is busy" : `${withData} with P&L in the selected period`;
 
@@ -180,7 +199,14 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
         <span className="note">{status === "loading" || (status === "error" && retry < 8) ? "Loading units…" : status === "error" ? "Units could not be loaded – the data source is busy, try again" : `${inside.length} of ${units.length} units ${poly ? "in the drawn area" : (radius ? `within ${radius} miles` : "– search a place, click the map or draw an area")}`} {msg}</span>
       </div>
       <div className="map-grid">
-        <div className="card map-card"><div ref={el} className="map-el" /></div>
+        <div className="card map-card">
+          <div ref={el} className="map-el" />
+          <div className="map-legend">
+            <span><i className="ml-dot" /> P&amp;L in the selected period</span>
+            <span><i className="ml-dot none" /> no P&amp;L in the period</span>
+            <span><i className="ml-dot in" /> in the area</span>
+          </div>
+        </div>
         <div className="card map-panel">
           <div className="mp-head">
             <div className="viz-title">Units in the area</div>
@@ -191,6 +217,16 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
               <div key={t} className="mp-kpi"><span>{t}</span><b>{pl.status === "success" ? money(rows.reduce((x, r) => x + (r.v?.[k] ?? 0), 0)) : "…"}</b></div>
             ))}
           </div>
+          {nearest && (
+            <div className="mp-hint">
+              None of the {inside.length} unit{inside.length === 1 ? "" : "s"} in this area has P&amp;L for the selected period.
+              The nearest unit with P&amp;L is <b>{nearest.u.name}</b> ({nearest.u.city}, {Math.round(nearest.d)} mi away).
+              <button className="link" onClick={() => {
+                setCenter([nearest.u.lat, nearest.u.lng]); setQ(nearest.u.city); setMsg("");
+                setTimeout(() => { try { map.current?.fitBounds(layers.current.circle.getBounds(), { padding: [16, 16] }); } catch { /* not sized */ } }, 50);
+              }}>Move the area there</button>
+            </div>
+          )}
           {inside.length ? (
             <div className="map-table">
               <table>

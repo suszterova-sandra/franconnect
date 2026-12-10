@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { IFilter } from "@gooddata/sdk-model";
 import { Cards } from "./Cards";
 import { Columns } from "./Columns";
+import { CompoundGrid } from "./CompoundGrid";
 import { Explorer } from "./Explorer";
 import { MapSearch } from "./MapSearch";
 import { Panels } from "./Panels";
@@ -33,7 +34,7 @@ export type Req = {
 export const PLACEMENT: Req[] = [
   // ---------------- Lead Activity
   {
-    key: "la_cards", dashboard: "la_lead_activity", tab: "overview", code: "9.2 · 9.4", at: 1, date: "la_inquiry_date",
+    key: "la_cards", replaces: ["la_cards_status_category"], dashboard: "la_lead_activity", tab: "overview", code: "9.2 · 9.4", at: 1, date: "la_inquiry_date",
     title: "Dynamic KPI cards", description: "One card per value that has data in the chosen dimension – the designer picks the metric and the dimension, the number of cards follows the data. Click a card to open its information window.",
     render: (f) => <Cards embedded domain="lead" initialMetric="leads" initialDim="la_status_category" filters={f} />,
   },
@@ -59,7 +60,17 @@ export const PLACEMENT: Req[] = [
     render: (f) => <Cards embedded domain="pnl" initialMetric="cost" initialDim="pnl_category_name" filters={f} />,
   },
   {
-    key: "pnl_map", dashboard: "pnl_corporate_view", tab: "units", page: "Rankings", code: "9.1", at: "top", date: "pnl_month",
+    key: "pnl_cg_rev", replaces: ["pnl_cg_revenue"], dashboard: "pnl_corporate_view", tab: "pnl_overview", page: "Revenue", code: "12", at: "end", date: "pnl_month",
+    title: "Compound grid – Revenue", description: "Dynamic compound grid: opens in the MicroStrategy layout (every revenue line by month, then Total, YoY % and % of revenue once at the end). ⚙ Customize grid adds or reorders row attributes, switches months / quarters / years and picks the measures per period and after the periods – subtotals on every level. Click a value for the units behind it.",
+    render: (f) => <CompoundGrid side="revenue" filters={f} />,
+  },
+  {
+    key: "pnl_cg_cost", replaces: ["pnl_cg_costs"], dashboard: "pnl_corporate_view", tab: "pnl_overview", page: "Costs", code: "12", at: "end", date: "pnl_month",
+    title: "Compound grid – Costs", description: "Dynamic compound grid: opens in the MicroStrategy layout (every cost line by month, then Total, YoY % – red = costs up – and % of costs once at the end). ⚙ Customize grid adds or reorders row attributes, switches months / quarters / years and picks the measures per period and after the periods – subtotals on every level. Click a value for the units behind it.",
+    render: (f) => <CompoundGrid side="costs" filters={f} />,
+  },
+  {
+    key: "pnl_map", replaces: ["pnl_unit_map"], dashboard: "pnl_corporate_view", tab: "units", page: "Rankings", code: "9.1", at: "top", date: "pnl_month",
     title: "Location search – radius & drawn area", description: "Search a place, pick a radius or draw an area – the units inside filter the whole dashboard (every tab), and are listed here with their P&L.",
     render: (f, api) => <MapSearch embedded filters={f} onArea={api.setArea} />,
   },
