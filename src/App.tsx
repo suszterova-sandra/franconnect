@@ -12,7 +12,7 @@ import { Home } from "./Home";
 type Persona = "admin" | "franchisee";
 const PERSONAS: { id: Persona; name: string; sub: string; initials: string }[] = [
   { id: "admin", name: "Admin", sub: STATIC ? "Full access · sign in with GoodData" : "Full access · parent workspace", initials: "AD" },
-  { id: "franchisee", name: "Demo Franchisee", sub: "View only · export · AI", initials: "DF" },
+  { id: "franchisee", name: "Demo Franchisee", sub: "Own units & region · view, export, AI", initials: "DF" },
 ];
 
 const DASHES = [
@@ -135,7 +135,7 @@ export default function App() {
               <ThemeProvider>
                 <PermsProvider>
                 <ChatbotProvider>
-                  {p === "franchisee" && <div className="viewas-bar">Viewing as <b>Demo Franchisee</b> · workspace “FranConnect – Franchisee” · view only, export and AI</div>}
+                  {p === "franchisee" && <div className="viewas-bar">Viewing as <b>Demo Franchisee</b> · only the units co-owned by Jane Franchisee and the leads in Virginia (user data filters) · view only, export and AI</div>}
                   <AmbientDashboard id={creating || dash === "home" ? undefined : dash} title={list.find((d) => d.id === dash)?.title} />
                 {dash === "home" && homeOn && !creating ? (
                   <Home onOpen={open} />

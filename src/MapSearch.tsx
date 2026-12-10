@@ -103,6 +103,14 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
     if (c && !poly) { c.setLatLng(center).setRadius(radius * 1609.34).setStyle({ opacity: radius ? 1 : 0, fillOpacity: radius ? 0.08 : 0 }); }
   }, [center, radius, poly]);
 
+  // the area chip removed on the dashboard → the map selection is cleared too
+  const hasArea = !!dash0?.some(isAreaFilter);
+  const sawArea = useRef(false);
+  useEffect(() => {
+    if (hasArea) sawArea.current = true;
+    else if (sawArea.current) { sawArea.current = false; resetAll(); }
+  }, [hasArea]);
+
   const search = async () => {
     if (!q.trim()) return;
     const r = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`)).json();
@@ -111,14 +119,23 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
     setTimeout(() => map.current?.fitBounds(layers.current.circle.getBounds()), 50);
   };
   const clearArea = () => { layers.current.fg?.clearLayers(); setPoly(undefined); };
+  // "Clear area": back to all units – no radius, no drawn shape, no searched place, no dashboard area filter
+  const resetAll = () => {
+    clearArea(); setRadius(0); setQ(""); setMsg(""); setCenter([39.5, -98.35]);
+    const m = map.current;
+    if (m && units.length) m.fitBounds(L.latLngBounds(units.map((u) => [u.lat, u.lng])), { padding: [20, 20] });
+    else m?.setView([39.5, -98.35], 4);
+  };
   const unitFilter = inFilter("pnl_unit", inside.length ? inside.map((u) => u.id) : ["__none__"]);
   const filters = [unitFilter, ...(dash ?? [pnlYear(year)])];
   // P&L of every unit inside (units without P&L in the period are listed too, with "–")
   const [plRetry, setPlRetry] = useState(0);
+  // fetched once for all units (independent of the area) and matched by unit id, so moving the area never waits
+  const plFilters = dash ?? [pnlYear(year)];
   const pl = useExecutionDataView({
     execution: { seriesBy: [metric("pnl_revenue", "Revenue"), metric("pnl_ebitda", "EBITDA"), metric("pnl_net_profit", "Net Profit")],
-      slicesBy: [attr("pnl_unit")], filters },
-  }, [inside.map((u) => u.id).join(","), year, JSON.stringify(dash ?? null), plRetry]);
+      slicesBy: [attr("pnl_unit")], filters: plFilters },
+  }, [year, JSON.stringify(dash ?? null), plRetry]);
   useEffect(() => {
     if (status !== "error" || retry >= 8) return;
     const t = setTimeout(() => setRetry((r) => r + 1), 1500 * (retry + 1));
@@ -138,6 +155,8 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
   const rows = useMemo(() => inside.map((u) => ({ u, v: vals.get(u.id) }))
     .sort((a, b) => (b.v?.[0] ?? -Infinity) - (a.v?.[0] ?? -Infinity) || a.u.name.localeCompare(b.u.name)), [inside, vals]);
   const withData = rows.filter((r) => r.v).length;
+  const plNote = pl.status === "loading" || (pl.status === "error" && plRetry < 8) ? "loading P&L…"
+    : pl.status === "error" ? "P&L could not be loaded – the data source is busy" : `${withData} with P&L in the selected period`;
 
   return (
     <section className={embedded ? "req-body" : "page"}>
@@ -152,13 +171,13 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
           {[0, 5, 10, 20, 50, 100, 250].map((r) => <option key={r} value={r}>{r || "All units"}</option>)}</select></label>
         {!dash && <label>Year<select value={year} onChange={(e) => setYear(+e.target.value)}>
           {YEAR_OPTIONS.map((y) => <option key={y.offset} value={y.offset}>{y.label}</option>)}</select></label>}
-        <button className="btn ghost" onClick={clearArea}>Clear drawn area</button>
+        <button className="btn ghost" onClick={resetAll} disabled={!poly && !radius && !q}>Clear area</button>
         <span className="note">{status === "loading" || (status === "error" && retry < 8) ? "Loading units…" : status === "error" ? "Units could not be loaded – the data source is busy, try again" : `${inside.length} of ${units.length} units ${poly ? "in the drawn area" : (radius ? `within ${radius} miles` : "– search a place, click the map or draw an area")}`} {msg}</span>
       </div>
       <div className="row2">
         <div className="card" style={{ padding: 0 }}><div ref={el} style={{ height: 560, borderRadius: 10 }} /></div>
         <div className="card" style={{ height: 500 }}>
-          <div className="viz-title">Units in the area – P&amp;L <small className="map-sub">{inside.length} units · {withData} with P&amp;L in the selected period</small></div>
+          <div className="viz-title">Units in the area – P&amp;L <small className="map-sub">{inside.length} units · {plNote}</small></div>
           <div className="map-table">
             <table>
               <thead><tr><th>Unit</th><th>Center</th><th>City</th><th>Revenue</th><th>EBITDA</th><th>Net Profit</th></tr></thead>
@@ -166,7 +185,7 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
                 {rows.map((r) => (
                   <tr key={r.u.id} className={r.v ? "" : "nodata"}>
                     <td>{r.u.name}</td><td>{r.u.center}</td><td>{r.u.city}</td>
-                    {[0, 1, 2].map((k) => <td key={k} className="num">{r.v ? money(r.v[k]) : "–"}</td>)}
+                    {[0, 1, 2].map((k) => <td key={k} className="num">{r.v ? money(r.v[k]) : pl.status === "success" ? "–" : "…"}</td>)}
                   </tr>
                 ))}
               </tbody>

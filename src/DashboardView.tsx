@@ -515,10 +515,15 @@ export function DashboardView({ id, tabHint, onOpenDashboard }: {
           ws.attributes().elements().forDisplayForm(ref).withOptions({ elements: { values: vals } }).query(),
         ]);
         const prim = (a.displayForms as any[]).find((x) => x.isPrimary)?.ref;
-        const uris = r.items.map((x) => x.uri).filter((x): x is string => !!x);
-        if (!prim || rid(prim) === d.label || uris.length !== vals.length) return;
-        const f = newPositiveAttributeFilter(prim, { uris });
-        attrDefs[k] = { ...d, initial: f, displayAs: ref };
+        let items = r.items;
+        // a single-select preselection the user cannot see (user data filter, e.g. the benchmarked unit 1017 for a
+        // franchisee) -> the first value the user can see
+        if (items.length < vals.length && d.single) items = (await ws.attributes().elements().forDisplayForm(ref).withLimit(1).query()).items;
+        const uris = items.map((x) => x.uri).filter((x): x is string => !!x);
+        if (!prim || !uris.length || (rid(prim) === d.label && items === r.items) || (items === r.items && uris.length !== vals.length)) return;
+        const onPrimary = rid(prim) !== d.label;
+        const f = newPositiveAttributeFilter(onPrimary ? prim : ref, { uris });
+        attrDefs[k] = { ...d, initial: f, displayAs: onPrimary ? ref : undefined };
         setSt((s) => (s && s.attr[k] === d.initial ? { ...s, attr: { ...s.attr, [k]: f } } : s));
       } catch { /* keep the stored filter */ }
     });
