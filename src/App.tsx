@@ -4,7 +4,8 @@ import { BackendProvider, WorkspaceProvider } from "@gooddata/sdk-ui";
 import { ThemeProvider } from "@gooddata/sdk-ui-theme-provider";
 import { CHILD_WS, PARENT_WS, STATIC, WORKSPACE, loadConfig, setHost, setWorkspace, type AppConfig } from "./gd";
 import { PermsProvider } from "./perms";
-import { DashboardView } from "./DashboardView";
+import { throttled } from "./throttle";
+import { DashboardView, slug } from "./DashboardView";
 import { ChatbotProvider, useChatbot } from "./Chatbot";
 import { NativeDashboard } from "./DashboardEditor";
 import { Home } from "./Home";
@@ -20,12 +21,28 @@ const DASHES = [
   { id: "pnl_corporate_view", title: "P&L Corporate View", icon: "▤" },
 ];
 
+// URL (hash, works on GitHub Pages): #/home, #/lead-activity, #/pnl-corporate-view/units, #/dashboard/<id>, #/new
+const DASH_SLUGS: Record<string, string> = { la_lead_activity: "lead-activity", pnl_corporate_view: "pnl-corporate-view" };
+const toHash = (dash: string, creating: boolean, tab?: string) =>
+  creating ? "#/new" : dash === "home" ? "#/home"
+    : DASH_SLUGS[dash] ? `#/${DASH_SLUGS[dash]}${tab ? "/" + tab : ""}` : `#/dashboard/${encodeURIComponent(dash)}${tab ? "/" + tab : ""}`;
+function fromHash(): { dash?: string; tab?: string; creating?: boolean } {
+  const parts = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  if (!parts.length) return {};
+  if (parts[0] === "new") return { creating: true };
+  if (parts[0] === "home") return { dash: "home" };
+  if (parts[0] === "dashboard" && parts[1]) return { dash: parts[1], tab: parts[2] };
+  const id = Object.keys(DASH_SLUGS).find((k) => DASH_SLUGS[k] === parts[0]);
+  return id ? { dash: id, tab: parts[1] } : {};
+}
+
 export default function App() {
   const [cfg, setCfg] = useState<AppConfig>();
   const [err, setErr] = useState<string>();
   // Home page on / off (sidebar switch, remembered in the browser); off = the app opens on the first dashboard
   const [homeOn, setHomeOn] = useState(() => { try { return localStorage.getItem("fc.home") !== "0"; } catch { return true; } });
-  const [dash, setDash] = useState(() => (homeOn ? "home" : DASHES[0].id));
+  const initial = useMemo(fromHash, []);
+  const [dash, setDash] = useState(() => initial.dash && (initial.dash !== "home" || homeOn) ? initial.dash : (homeOn ? "home" : DASHES[0].id));
   const toggleHome = () => {
     const on = !homeOn;
     try { localStorage.setItem("fc.home", on ? "1" : "0"); } catch { /* private mode */ }
@@ -33,10 +50,29 @@ export default function App() {
     if (!on && dash === "home") setDash(DASHES[0].id);
     if (on) { setCreating(false); setDash("home"); }
   };
-  const [tabHint, setTabHint] = useState<string>();
+  const [tabHint, setTabHint] = useState<string | undefined>(initial.tab);
+  const [urlTab, setUrlTab] = useState<string | undefined>(initial.tab);
   const [collapsed, setCollapsed] = useState(false);
   // new dashboard: empty native dashboard in edit mode (AI prompt or drag & drop)
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!initial.creating);
+  // keep the URL in sync (a new entry per dashboard / page, tabs replace it) and follow back / forward
+  useEffect(() => {
+    const h = toHash(dash, creating, creating || dash === "home" ? undefined : urlTab);
+    if (window.location.hash === h) return;
+    const base = toHash(dash, creating);
+    const same = window.location.hash.startsWith(base);
+    window.history[same ? "replaceState" : "pushState"](null, "", h);
+  }, [dash, creating, urlTab]);
+  useEffect(() => {
+    const onPop = () => {
+      const r = fromHash();
+      if (r.creating) { setCreating(true); return; }
+      setCreating(false);
+      if (r.dash) { setDash(r.dash); setTabHint(r.tab); setUrlTab(r.tab); }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const [rev, setRev] = useState(0);
   // all dashboards of the workspace (the two migrated ones first, then the ones created in the app / GoodData)
   const [list, setList] = useState<{ id: string; title: string; icon: string }[]>(DASHES);
@@ -48,18 +84,21 @@ export default function App() {
   const p: Persona = cfg && persona === "franchisee" && cfg.franchiseeToken ? "franchisee" : "admin";
   const backend = useMemo(() => {
     if (!cfg) return undefined;
+    return throttled(rawBackend(cfg, p));
+  }, [cfg, p]);
+  function rawBackend(cfg: AppConfig, p: Persona) {
     setWorkspace(p === "franchisee" ? CHILD_WS : PARENT_WS);
     if (p === "franchisee") return tigerFactory().onHostname(cfg.host).withAuthentication(new TigerTokenAuthProvider(cfg.franchiseeToken!));
     // Admin on the published page: GoodData session (sign-in redirect when not signed in)
     if (cfg.signIn) return tigerFactory().onHostname(cfg.host).withAuthentication(new ContextDeferredAuthProvider(redirectToTigerAuthentication));
     return tigerFactory().onHostname(cfg.host).withAuthentication(new TigerTokenAuthProvider(cfg.token));
-  }, [cfg, p]);
+  }
   const switchTo = (x: Persona) => {
     try { localStorage.setItem("fc.persona", x); } catch { /* private mode */ }
     setCreating(false); setTabHint(undefined); setPersona(x);
     if (dash !== "home" && !DASHES.some((d) => d.id === dash)) setDash(homeOn ? "home" : DASHES[0].id);
   };
-  const open = (id: string, tab?: string) => { setCreating(false); setDash(id); setTabHint(tab); };
+  const open = (id: string, tab?: string) => { setCreating(false); setDash(id); setTabHint(tab); setUrlTab(undefined); };
   useEffect(() => {
     if (!backend) return;
     backend.workspace(WORKSPACE).dashboards().getDashboards().then((ds) => {
@@ -75,6 +114,7 @@ export default function App() {
     setRev((r) => r + 1); // reload the list
     setDash(id);
     setTabHint(undefined);
+    setUrlTab(undefined);
   };
   const migrated = DASHES.some((d) => d.id === dash);
 
@@ -142,7 +182,7 @@ export default function App() {
                 ) : creating ? (
                   <NativeDashboard key={`new${rev}`} onSaved={created} />
                 ) : migrated ? (
-                  <DashboardView key={dash + (tabHint ?? "") + rev} id={dash} tabHint={tabHint} onOpenDashboard={open} />
+                  <DashboardView key={dash + (tabHint ?? "") + rev} id={dash} tabHint={tabHint} onOpenDashboard={open} onTab={(t) => setUrlTab(slug(t.title) || t.id)} />
                 ) : (
                   <NativeDashboard key={dash + rev} id={dash} onSaved={created} />
                 )}

@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@gooddata/sdk-backend-base": "^11.66.0",
     "@gooddata/sdk-backend-spi": "^11.66.0",
     "@gooddata/sdk-backend-tiger": "^11.66.0",
     "@gooddata/sdk-model": "^11.66.0",

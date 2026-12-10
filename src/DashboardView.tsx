@@ -434,8 +434,12 @@ function Sections({ sections: raw, reqs, nested }: { sections: any[]; reqs?: Req
 }
 
 // ------------------------------------------------------------------ main
-export function DashboardView({ id, tabHint, onOpenDashboard }: {
+export const slug = (t: string) => t.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+export function DashboardView({ id, tabHint: hint0, onOpenDashboard, onTab }: {
   id: string; tabHint?: string; onOpenDashboard: (id: string, tab?: string) => void;
+  /** the tab shown (for the URL): local id + title */
+  onTab?: (tab: { id: string; title: string }) => void;
 }) {
   const backend = useBackendStrict();
   const [dash, setDash] = useState<IDashboard>();
@@ -486,6 +490,14 @@ export function DashboardView({ id, tabHint, onOpenDashboard }: {
     }));
     return out;
   }, [tabs]);
+
+  // a tab hint can be the tab's local id or the slug of its title (from the URL)
+  const tabHint = hint0 && (tabs.find((t) => t.localIdentifier === hint0 || slug(t.title ?? "") === hint0)?.localIdentifier ?? undefined);
+  const curTab = st?.tab;
+  useEffect(() => {
+    const t = tabs.find((x) => x.localIdentifier === curTab);
+    if (t && onTab) onTab({ id: t.localIdentifier, title: t.title ?? "" });
+  }, [curTab, tabs]);
 
   // initial state (or the state the viewer left the dashboard with)
   useEffect(() => {

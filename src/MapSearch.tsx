@@ -102,6 +102,11 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
     const c = layers.current.circle;
     if (c && !poly) { c.setLatLng(center).setRadius(radius * 1609.34).setStyle({ opacity: radius ? 1 : 0, fillOpacity: radius ? 0.08 : 0 }); }
   }, [center, radius, poly]);
+  // a new radius zooms the map to the whole circle
+  useEffect(() => {
+    const c = layers.current.circle;
+    if (c && !poly && radius && map.current) setTimeout(() => { try { map.current?.fitBounds(c.getBounds(), { padding: [16, 16] }); } catch { /* map not sized yet */ } }, 30);
+  }, [radius]);
 
   // the area chip removed on the dashboard → the map selection is cleared too
   const hasArea = !!dash0?.some(isAreaFilter);
@@ -174,23 +179,33 @@ export function MapSearch({ filters: dash0, embedded, onArea }: {
         <button className="btn ghost" onClick={resetAll} disabled={!poly && !radius && !q}>Clear area</button>
         <span className="note">{status === "loading" || (status === "error" && retry < 8) ? "Loading units…" : status === "error" ? "Units could not be loaded – the data source is busy, try again" : `${inside.length} of ${units.length} units ${poly ? "in the drawn area" : (radius ? `within ${radius} miles` : "– search a place, click the map or draw an area")}`} {msg}</span>
       </div>
-      <div className="row2">
-        <div className="card" style={{ padding: 0 }}><div ref={el} style={{ height: 560, borderRadius: 10 }} /></div>
-        <div className="card" style={{ height: 500 }}>
-          <div className="viz-title">Units in the area – P&amp;L <small className="map-sub">{inside.length} units · {plNote}</small></div>
-          <div className="map-table">
-            <table>
-              <thead><tr><th>Unit</th><th>Center</th><th>City</th><th>Revenue</th><th>EBITDA</th><th>Net Profit</th></tr></thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.u.id} className={r.v ? "" : "nodata"}>
-                    <td>{r.u.name}</td><td>{r.u.center}</td><td>{r.u.city}</td>
-                    {[0, 1, 2].map((k) => <td key={k} className="num">{r.v ? money(r.v[k]) : pl.status === "success" ? "–" : "…"}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="map-grid">
+        <div className="card map-card"><div ref={el} className="map-el" /></div>
+        <div className="card map-panel">
+          <div className="mp-head">
+            <div className="viz-title">Units in the area</div>
+            <div className="map-sub">{inside.length} unit{inside.length === 1 ? "" : "s"} · {plNote}</div>
           </div>
+          <div className="mp-kpis">
+            {["Revenue", "EBITDA", "Net Profit"].map((t, k) => (
+              <div key={t} className="mp-kpi"><span>{t}</span><b>{pl.status === "success" ? money(rows.reduce((x, r) => x + (r.v?.[k] ?? 0), 0)) : "…"}</b></div>
+            ))}
+          </div>
+          {inside.length ? (
+            <div className="map-table">
+              <table>
+                <thead><tr><th>Unit</th><th>Revenue</th><th>EBITDA</th><th>Net Profit</th></tr></thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.u.id} className={r.v ? "" : "nodata"}>
+                      <td><div className="mu-name">{r.u.name} <span>{r.u.center}</span></div><div className="mu-city">{r.u.city}{!r.v && pl.status === "success" ? " · no P&L in the period" : ""}</div></td>
+                      {[0, 1, 2].map((k) => <td key={k} className={`num${r.v && r.v[k] < 0 ? " neg" : ""}`}>{r.v ? money(r.v[k]) : pl.status === "success" ? "–" : "…"}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <div className="mp-empty">No units in this area – widen the radius, click the map to move the centre or draw a larger area.</div>}
         </div>
       </div>
       <div className="card" style={{ height: 340, marginTop: 14 }}>
