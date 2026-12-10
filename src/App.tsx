@@ -77,8 +77,8 @@ export default function App() {
   // all dashboards of the workspace (the two migrated ones first, then the ones created in the app / GoodData)
   const [list, setList] = useState<{ id: string; title: string; icon: string }[]>(DASHES);
   // "View as": admin of the parent workspace, or the demo franchisee of the child (view only + export + AI)
-  // published page: visitors start as the demo franchisee (no sign-in); Admin needs a GoodData sign-in
-  const [persona, setPersona] = useState<Persona>(() => { try { return (localStorage.getItem("fc.persona") as Persona) || (STATIC ? "franchisee" : "admin"); } catch { return STATIC ? "franchisee" : "admin"; } });
+  // everyone starts as Admin (on the published page Admin signs in with GoodData); the demo franchisee is one click away
+  const [persona, setPersona] = useState<Persona>(() => { try { return (localStorage.getItem("fc.persona") as Persona) || "admin"; } catch { return "admin"; } });
 
   useEffect(() => { loadConfig().then((c) => { setHost(c.host); setCfg(c); }).catch((e) => setErr(String(e))); }, []);
   const p: Persona = cfg && persona === "franchisee" && cfg.franchiseeToken ? "franchisee" : "admin";
